@@ -1,23 +1,19 @@
 name: watch
 on:
-  schedule: [{cron: '*/15 * * * *'}]
+  schedule: [{cron: '*/15 * * * *'}]  # GitHub runs this hours apart in practice; watch.py does not depend on the gap
   workflow_dispatch:
-permissions: {contents: read}
+permissions: {contents: write}  # to save state.json
+concurrency: {group: watch}  # two runs at once would both send
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+        with: {ref: main}  # a queued run must read the newest state
       - name: stale check
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-        run: |
-          ts=$(tr -d '[:space:]' < heartbeat.txt)
-          age=$(( ( $(date +%s) - $(date -d "$ts" +%s) ) / 60 ))
-          echo "age_min=$age"
-          # alert once per outage: window 30-50 min (runs are 15 min apart); reminder at 6h and 24h marks
-          if { [ $age -ge 30 ] && [ $age -lt 50 ]; } || { [ $age -ge 360 ] && [ $age -lt 380 ]; } || { [ $age -ge 1440 ] && [ $age -lt 1460 ]; }; then
-            curl -fsS -H "Title: PC went dark" -H "Priority: high" -H "Tags: warning" \
-              -d "No heartbeat from the PC for ${age} min (last ${ts}). Power or network is out." \
-              "https://ntfy.sh/${NTFY_TOPIC}" >/dev/null && echo "ntfy sent"
-          fi
+          PLANNED_OFF: ${{ secrets.PLANNED_OFF }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 watch.py
